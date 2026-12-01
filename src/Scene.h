@@ -8,7 +8,7 @@ struct RenderSet;
 #include "Geometry.h"
 #include "UIHandler.h"
 
-// #define VKH_VERBOSE_DRAW_TASKS
+#define VKH_VERBOSE_DRAW_TASKS
 
 // TODO: when/if LUB size becomes an issue, we can change these to uint8_t and bitmask
 // in shader
@@ -226,7 +226,7 @@ private:
 	void createFBs(const std::vector<const ImageInfo*>& imgs, uint32_t sci_attach_idx);
 };
 
-
+/*
 typedef struct SMEntry {
 	glm::mat4 vp;
 	glm::vec4 uv_ext_off;
@@ -242,10 +242,8 @@ typedef struct CatcherEntry {
 		point_light_idxs[SCENE_MAX_POINT_LIGHTS];
 } CatcherEntry;
 
-/*
- * Below is unlikely to ever be instantiated on the CPU
- * It is simply a framework for the buffer copies using sizeof and offsetof
- */
+// Below is unlikely to ever be instantiated on the CPU
+// It is simply a framework for the buffer copies using sizeof and offsetof
 #define SCENE_UBO_MIN_OFFSET 256 // presumed
 typedef struct LUBData {
 	LightIndex light_counts[4]; // dir, spot, pt, and padding 
@@ -257,6 +255,7 @@ typedef struct LUBData {
 	// TODO this maybe doesn't have to live in the same struct, allowing for dynamic padding when we make the buffer
 	alignas(SCENE_UBO_MIN_OFFSET) CatcherEntry catcher_entries[SCENE_MAX_SHADOW_CATCHERS];
 } LUBData;
+*/
 
 class Scene {
 public:
@@ -284,6 +283,7 @@ public:
 	 * (but it wastes a bit of processing).
 	 * Does not update view or projection matrices.
 	 */
+/*
 	void addShadowCaster(
 		const MeshBase* m, 
 		const std::vector<uint32_t>& dlidxs,
@@ -303,6 +303,7 @@ public:
 		uint32_t cidx);
 	void updateDirSMD(size_t dl_idx, size_t sc_dl_idx, size_t smd_idx);
 	void updateSpotSMD(size_t sl_idx, size_t sc_sl_idx, size_t smd_idx);
+*/
 	/*
 	 * Same as updateSMD but provides updateSMDatum with 8 points of camera frust from depths[0] to depths[1] (0–1).
 	 */
@@ -312,22 +313,18 @@ public:
 	// really just needs to update that catcher's cub; lub should already be updated
 
 	Camera* getCamera() {return camera;}
-	const DirectionalLight* getDirLights() const {return dir_lights;}
-	size_t getNumDirLights() const {return n_dir_lights;}
-	size_t getNumSCLights() const {return n_sc_lights;}
-	const BufferInfo& getLUB() {return lightub;}
 	RenderPassInfo& getRenderPass(size_t i) {return *renderpasses[i];}
 	const ImageInfo& getShadowAtlas() {return shadow_atlas;}
 
 private:
 	Camera* camera;
 
-	DirectionalLight dir_lights[SCENE_MAX_DIR_LIGHTS];
-	SpotLight spot_lights[SCENE_MAX_SPOT_LIGHTS];
-	PointLight point_lights[SCENE_MAX_POINT_LIGHTS];
-	LightIndex n_dir_lights, n_spot_lights, n_point_lights, n_sc_lights, n_sc_dir_lights, n_sc_spot_lights;
-	uint32_t n_catchers;
-	BufferInfo lightub;
+	// DirectionalLight dir_lights[SCENE_MAX_DIR_LIGHTS];
+	// SpotLight spot_lights[SCENE_MAX_SPOT_LIGHTS];
+	// PointLight point_lights[SCENE_MAX_POINT_LIGHTS];
+	// LightIndex n_dir_lights, n_spot_lights, n_point_lights, n_sc_lights, n_sc_dir_lights, n_sc_spot_lights;
+	// uint32_t n_catchers;
+	// BufferInfo lightub;
 	ImageInfo shadow_atlas;
 	VkExtent2D sa_offset;
 

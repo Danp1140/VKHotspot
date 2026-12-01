@@ -93,6 +93,7 @@ size_t createWireframePipeline(RenderPassInfo* rpi, const WindowInfo& w) {
 	p.shaderfilepathprefix = "2dsimplex";
 	p.vertexinputstateci = Mesh::getVISCI(VERTEX_BUFFER_TRAIT_POSITION);
 	p.cullmode = VK_CULL_MODE_NONE;
+	p.polymode = VK_POLYGON_MODE_LINE;
 	p.renderpass = rpi->getRenderPass();
 	p.extent = w.getSCExtent();
 	GH::createPipeline(p);
@@ -200,11 +201,13 @@ void makeGrid(size_t n, float scale, Vec<2>* dst) {
 void setupProgressivePoints(InputHandler& ih, DelaunayGraph<2, 3>& dg, Mesh& graph_mesh, Mesh& adj_mesh, std::random_device& rd, std::mt19937& gen) {
 	ih.addCheck(InputCheck(SDL_EVENT_KEY_DOWN, [&dg, &graph_mesh, &adj_mesh, &rd, &gen] (const SDL_Event& e) {
 		if (e.key.scancode == SDL_SCANCODE_SPACE && !e.key.repeat) {
-			std::uniform_real_distribution<float> dist(-0.2, 0.2);
+			// std::uniform_real_distribution<float> dist(-0.2, 0.2);
+			std::uniform_real_distribution<float> dist(-1, 1);
 			Vec<2> to_add;
 			to_add[0] = dist(gen); 
 			to_add[1] = dist(gen); 
 			dg.addVertex(to_add);
+			std::cout << "added vert at " << to_add.to_string() << std::endl;
 
 			graph_mesh = makeDelaunayMesh2D(dg);
 			adj_mesh = makeDelaunayAdjMesh2D(dg);
@@ -289,6 +292,7 @@ int main() {
 	ubo_std_layout.pNext = nullptr;
 	ubo_std_layout.uniformBufferStandardLayout = VK_TRUE;
 	ghii.pdfeats.pNext = &ubo_std_layout;
+	ghii.pdfeats.features.fillModeNonSolid = VK_TRUE;
 	GH gh(ghii);
 	
 	WindowInitInfo wii;

@@ -476,35 +476,13 @@ void RGNodeSwapchain::createFBs(VkExtent2D ext) {
 	}
 }
 
-Scene::Scene(float a) : 
-	n_dir_lights(0), 
-	n_spot_lights(0), 
-	n_point_lights(0), 
-	n_sc_lights(0),
-	n_sc_dir_lights(0),
-	n_sc_spot_lights(0),
-	n_catchers(0),
-	sa_offset({0, 0}) {
+Scene::Scene(float a) {
 	camera = new Camera(); // TODO: consider making this no longer a pointer, and even allowing multiple cameras
-	lightub.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
-	lightub.size = sizeof(LUBData);
-	GH::createBuffer(lightub);
-	GH_LOG_RESOURCE_SIZE(lightub, lightub.size)	
 	
-	shadow_atlas.extent = {2048, 2048};
-	shadow_atlas.format = LIGHT_SHADOW_MAP_FORMAT;
-	shadow_atlas.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-	// shadow_atlas.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	shadow_atlas.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-	vkCreateSampler(GH::getLD(), &Light::defaultshadowsamplerci, nullptr, &shadow_atlas.sampler); 
-	GH::createImage(shadow_atlas);
-	GH_LOG_RESOURCE_SIZE(shadow_atlas, (shadow_atlas.extent.width * shadow_atlas.extent.height * shadow_atlas.getPixelSize()))
+	
 }
 
 Scene::~Scene() {
-	if (shadow_atlas.sampler != VK_NULL_HANDLE) vkDestroySampler(GH::getLD(), shadow_atlas.sampler, nullptr);
-	if (shadow_atlas.image != VK_NULL_HANDLE) GH::destroyImage(shadow_atlas);
-	if (lightub.buffer != VK_NULL_HANDLE) GH::destroyBuffer(lightub);
 	delete camera;
 	for (RenderPassInfo* r : renderpasses) {
 		r->destroy();
@@ -527,6 +505,7 @@ RenderPassInfo* Scene::addRenderPass(const RenderPassInfo& r) {
 	return renderpasses.back();
 }
 
+/*
 LightIndex Scene::getSMSlots(LightIndex n_sms) {
 	if (n_sc_lights + n_sms > SCENE_MAX_SC_LIGHTS) 
 		FatalError("Too many shadowcasting lights").raise();
@@ -736,7 +715,7 @@ void Scene::updateSpotSMD(size_t sl_idx, size_t sc_sl_idx, size_t smd_idx) {
 		offsetof(LUBData, sm_entries) + (sc_sl_idx + smd_idx) * sizeof(SMEntry));
 }
 
-/*
+*
 void Scene::updateSMDCascade(Light& l, size_t smd_idx, glm::vec2 depths) {
 	glm::vec3 cam_points[8]; uint8_t count = 0;
 	glm::mat4 vp_inv = glm::inverse(camera->getVP());
@@ -760,9 +739,9 @@ void Scene::updateSMDCascade(Light& l, size_t smd_idx, glm::vec2 depths) {
 
 	GH::updateBuffer(lightub, &entry, sizeof(SMEntry), offsetof(LUBData, sm_entries) + smd_idx * sizeof(SMEntry));
 }
-*/
+*
 
-/*
+*
 void Scene::updateLUB(size_t i) {
 	LUBLightEntry tempe;
 	tempe.vp = Light::smadjmat * dirsclights[i].getVP();
@@ -770,7 +749,7 @@ void Scene::updateLUB(size_t i) {
 	tempe.c = dirsclights[i].getCol();
 	GH::updateBuffer(lightub, &tempe, sizeof(LUBLightEntry), offsetof(LUBData, scdle) + sizeof(LUBLightEntry) * i);
 }
-*/
+*
 
 VkExtent2D Scene::getSAZone(VkExtent2D ext) {
 	VkExtent2D res = sa_offset;
@@ -788,3 +767,4 @@ VkExtent2D Scene::getSAZone(VkExtent2D ext) {
 	}
 	return res;
 }
+*/

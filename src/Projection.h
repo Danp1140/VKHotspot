@@ -3,6 +3,12 @@
 
 #include "GraphicsHandler.h"
 
+typedef uint32_t LightIndex;
+typedef uint32_t LightAddr;
+typedef uint32_t LightBits;
+#define PROJ_MAX_LIGHTS ((LightIndex)16)
+#define LUB_DATA_BLOCK_SIZE ((LightAddr)256)
+
 typedef enum ProjectionType {
 	PROJECTION_TYPE_ORTHO,
 	PROJECTION_TYPE_PERSP
@@ -118,6 +124,21 @@ public:
 // simple uniform vs cascade is manipulated by various focusses and numbers of sm data
 class LightSMData : public ProjectionBase {
 public:
+	LightSMData() :
+		extent({0, 0}),
+		offset({0, 0}),
+		sm(nullptr) {
+		focus[0] = glm::vec3(std::numeric_limits<float>::infinity());
+		focus[1] = -glm::vec3(std::numeric_limits<float>::infinity());
+	}
+	LightSMData(const LightSMData& lvalue) :
+			extent(lvalue.extent),
+			offset(lvalue.offset),
+			sm(lvalue.sm) {
+		focus[0] = lvalue.focus[0];
+		focus[1] = lvalue.focus[1];
+	}
+
 	void addVecToFocus(const glm::vec3& v);
 	void clearFocus();
 
@@ -144,9 +165,9 @@ public:
 
 private:
 	// offset for location in atlas if being used
-	VkExtent2D extent = {0, 0}, offset = {0, 0};
-	ImageInfo* sm = nullptr;
-	glm::vec3 focus[2] = {glm::vec3(std::numeric_limits<float>::infinity()), -glm::vec3(std::numeric_limits<float>::infinity())};
+	VkExtent2D extent, offset;
+	ImageInfo* sm;
+	glm::vec3 focus[2];
 };
 
 typedef struct LightInitInfo {
@@ -156,9 +177,14 @@ typedef struct LightInitInfo {
 class Light {
 public:
 	Light() : Light((LightInitInfo){}) {}
+	Light(const Light& lvalue) : color(lvalue.color), sm_data(lvalue.sm_data) {}
 	Light(const LightInitInfo& i);
 
 	friend void swap(Light& lhs, Light& rhs);
+
+	virtual Light* clone() const = 0;
+	virtual LightAddr getLUBDataSize() const = 0;
+	virtual void updateLUB(const BufferInfo& lub, size_t offset) const = 0;
 
 	const glm::vec3& getCol() const {return color;}
 	const std::vector<LightSMData>& getSMData() const {return sm_data;}
@@ -219,6 +245,10 @@ public:
 
 	friend void swap(DirectionalLight& lhs, DirectionalLight& rhs);
 
+	Light* clone() const;
+	LightIndex getLUBDataSize() const;
+	void updateLUB(const BufferInfo& lub, size_t offset) const;
+
 	void updateSMDatum(size_t sm_i, glm::vec3 up, glm::vec3* cam_AABB);
 
 private:
@@ -266,5 +296,35 @@ public:
 	friend void swap(PointLight& lhs, PointLight& rhs);
 
 	void updateSMDatum(size_t sm_i, glm::vec3 up, glm::vec3* cam_AABB) {}
+};
+
+typedef struct SMEntry {
+	glm::mat4 vp;
+	glm::vec4 uv_ext_off;
+} SMEntry;
+
+class ProjectionHandler {
+public:
+	ProjectionHandler();
+
+	LightIndex addLight(const Light& l);
+	void removeLight(LightIndex i);
+
+	// TODO: consider making these const
+	BufferInfo& getLUB() {return lub;}
+	ImageInfo& getShadowAtlas() {return shadow_atlas;}
+
+private:
+	LightIndex getNextLightIndex();
+
+	Camera camera;
+	Light* lights[PROJ_MAX_LIGHTS];	
+
+	LightBits occupied_slots;
+	LightAddr light_offsets[PROJ_MAX_LIGHTS];
+	LightAddr next_light_data;
+
+	BufferInfo lub;
+	ImageInfo shadow_atlas;
 };
 #endif

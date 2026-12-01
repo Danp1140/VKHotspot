@@ -435,7 +435,7 @@ public:
 		}
 	}
 	// does no adjacency setting, not enough known
-	Simplex(Simplex<D, N-1, T>* f, Vec<D, T>* v) : parent(nullptr) {
+	Simplex(const Simplex<D, N-1, T>* f, Vec<D, T>* v) : parent(nullptr) {
 		for (Dim n = 0; n < N - 1; n++) {
 			member_vertices[n] = f->getMemberVertex(n);
 			direct_adj[n] = nullptr;
@@ -633,6 +633,7 @@ public:
 		}
 		return nullptr;
 	}
+
 	/*
 	 * Returns the N-1 simplex composed of all member_vertices save for v
 	 * Will raise a FatalError if v is not in member_vertices or if it doesn't find exactly N-1 other vertices
@@ -651,6 +652,16 @@ public:
 		}
 		if (!v_found) FatalError("getNot given v not in this simplex").raise();
 		if (i != N - 1) FatalError("getNot did not find the correct amount of overlap").raise();
+		return Simplex<D, N-1, T>(&verts[0]);
+	}
+	// same as above but looks up by index in member_vertices
+	// useful for getting child over which an adjacency occurs
+	Simplex<D, N-1, T> getNot(Dim n) const {
+		Vec<D, T>* verts[N-1];
+		for (Dim i = 0; i < N; i++) {
+			if (i < n) verts[i] = member_vertices[i];
+			if (i > n) verts[i - 1] = member_vertices[i];
+		}
 		return Simplex<D, N-1, T>(&verts[0]);
 	}
 	void swapDirAdj(const Simplex<D, N, T>* old, Simplex<D, N, T>* newe) {
@@ -680,10 +691,16 @@ public:
 		Simplex<D, N-1, T> child;
 		for (Dim n = 0; n < N; n++) {
 			d = v - *member_vertices[n];
-			child = getTempChild(n);
-			Vec<D, T> norm = child.norm();
-			if ((*member_vertices[(n - 1 + N) % N] - *member_vertices[n]).dot(norm) < 0) {
-				norm = norm * (T)-1;
+			Vec<D, T> norm;
+			if constexpr (N == 2) {
+				norm = *member_vertices[(n + 1) % 2] - *member_vertices[n];
+			}
+			else {
+				child = getTempChild(n);
+				norm = child.norm();
+				if ((*member_vertices[(n - 1 + N) % N] - *member_vertices[n]).dot(norm) < 0) {
+					norm = norm * (T)-1;
+				}
 			}
 			if (d.dot(norm) < 0) // if outside on any side
 				return false;
@@ -837,6 +854,7 @@ public:
 		}
 		*/
 		for (Dim n = 0; n < N; n++) {
+			std::cout << "nulling out member vertex " << s->getMemberVertex(n) << std::endl;
 			s->setMemberVertex(n, nullptr);
 			s->setDirAdj(n, nullptr);
 		}	
@@ -911,14 +929,16 @@ public:
 			*vertices[n] -= centroid;
 			Dd_facets_temp[n] = vertices[n];
 		}
-		Graph<D, N, T>::addSimplex(new Simplex<D, N, T>(Dd_facets_temp));
+		Simplex<D, N, T>* init_simp = new Simplex<D, N, T>(Dd_facets_temp);
+		Graph<D, N, T>::addSimplex(init_simp);
+		exterior = init_simp->getChildren();
 	}
 	/*
 	 * Same as null init, but scales initial simplex by scale
 	 */
 	DelaunayGraph(T scale) : DelaunayGraph() {
 		for (Vec<D, T>* v : vertices) *v = *v * scale;
-	}
+	}	
 
 	/* 
 	 * Places a vertex at the centroid of the D-dimensional facet at the given index
@@ -938,25 +958,120 @@ public:
 				break;
 			}
 		}
-		if (!s) FatalError("Couldn't find simplex containing vector, adding exterior vertex not yet supported").raise();
-		_addVertex(s, new Vec<D, T>(v));
+		if (!s) addExterior(new Vec<D, T>(v));
+		else _addVertex(s, new Vec<D, T>(v));
 	}
 private:
+	void addExterior(Vec<D, T>* vert_to_add) {
+		std::cout << "about to addext\n";
+		vertices.push_back(vert_to_add);
+
+		exterior.clear();
+		for (Simplex<D, N, T>* s : Graph<D, N, T>::getSimplices()) {
+			for (Dim n = 0; n < N; n++) {
+				if (!s->getDirAdj()[n]) {
+					Simplex<D, N-1, T> ext(s->getNot(n));
+					ext.setParent(s);
+					exterior.insert(ext);
+				}
+			}
+		}
+
+		std::set<Vec<D, T>*> visible, invisible;
+		for (const Simplex<D, N-1, T>& s : exterior) {																				// look through all external simplices
+			for (Dim n = 0; n < N - 1; n++) {
+				Vec<D, T>* v = s.getMemberVertex(n);
+				if (!visible.contains(v) && !invisible.contains(v)) {
+					Vec<D, T> ray = *v - *vert_to_add;
+					bool collision = false;
+					for (const Simplex<D, N-1, T>& pot_col : exterior) {																				// look through all external simplices
+						if (!pot_col.contains(v)) {
+							Vec<D, T> norm = pot_col.norm();
+							T beta = norm.dot(*pot_col.getMemberVertex(0) - *vert_to_add) / norm.dot(ray);
+							if (beta <= 1 && beta >= 0) {
+								Vec<D, T> col = *vert_to_add + ray * beta;
+								if (pot_col.vecLiesIn(col)) {
+									collision = true;
+									break;
+								}
+								else std::cout << "didnt lie in\n";
+							}
+							else std::cout << "beta was " << beta << '\n';
+						}
+					}
+					if (collision) invisible.insert(v);
+					else visible.insert(v);
+				}
+			}
+		}
+		std::cout << visible.size() << " visible vertices, " << invisible.size() << " invisible\n";
+		
+		std::vector<Simplex<D, N-1, T>> to_attach;
+		for (const Simplex<D, N-1, T>& s : exterior) {	
+			bool all_vis = true;
+			for (Dim n = 0; n < N - 1; n++) {
+				if (invisible.contains(s.getMemberVertex(n))) {
+					all_vis = false;
+					break;
+				}
+			}
+			if (all_vis) to_attach.push_back(s);
+		}
+		
+		for (Simplex<D, N-1, T>& s : to_attach) {
+			Vec<D, T>* temp_verts[N];
+			temp_verts[0] = vert_to_add;
+			for (Dim n = 0; n < N - 1; n++) {
+				temp_verts[n + 1] = s.getMemberVertex(n);
+				if (!s.getMemberVertex(n))
+					std::cout << "uhoh\n";
+			}
+			Simplex<D, N, T>* added = new Simplex<D, N, T>(&temp_verts[0]);
+			added->setDirAdj(0, s.getParent());
+			s.getParent()->setDirAdj(s.getParent()->getIdx(s.getParent()->getUnique(*added)), added);
+			for (Simplex<D, N, T>* global_s : Graph<D, N, T>::getSimplices()) {
+				for (Dim n = 1; n < N; n++) {
+					if (global_s->isChild(added->getTempChild((n+1) % N))) {
+						added->setDirAdj(n, global_s);
+						global_s->setDirAdj(global_s->getIdx(global_s->getUnique(*added)), added);
+					}
+				}
+			}
+			Graph<D, N, T>::addSimplex(added);
+			Simplex<D, N, T>* to_dig = added->getDirAdj()[0];
+			std::set<Simplex<D, N-1, T>> vta_adj;
+			for (Dim adj_i = 1; adj_i < N; adj_i++) {																				// vta_adj are all other adjacencies of added
+				Simplex<D, N-1, T> vta_adj_temp = added->getNot(added->getMemberVertex(adj_i));
+				vta_adj_temp.setParent(added->getDirAdj()[adj_i]);											// vta_adj parents are the simplex that is not added 
+				vta_adj.insert(vta_adj_temp);
+			}
+			std::set<Simplex<D, N-1, T>> cavity;
+			if (to_dig) digCavity(added, vert_to_add, to_dig, to_dig->getUnique(*added), cavity);
+			if (cavity.size() > 1) {
+				fillCavity(vta_adj, cavity);
+				Graph<D, N, T>::removeSimplex(added);
+			}
+		}
+	}
 	/*
 	 * Adds vert_to_add to contains_vert, presumes that the Vec lies in the Simplex
 	 * vert_to_add should be alloc'd with new, graph will handle freeing
 	 * contains_vert should already be a valid simplex in the graph
 	 */
 	void _addVertex(Simplex<D, N, T>* contains_vert, Vec<D, T>* vert_to_add) {
+		std::cout << "about to addint\n";
 		vertices.push_back(vert_to_add);																										// add new vert to vertex list
 	
 		/* Initial subdivision */
 		Vec<D, T>* tmp[N];																																	// pre-construct new simplices for adjacency
 		tmp[N-1] = vert_to_add;
+		std::cout << "add vertex vert to add is " << vert_to_add << std::endl;
 		Simplex<D, N, T>* init_simps[N];
 		for (Dim n = 0; n < N; n++) {
-			for (Dim n2 = 0; n2 < N-1; n2++) 
+			for (Dim n2 = 0; n2 < N-1; n2++) {
 				tmp[n2] = contains_vert->getMemberVertex((n + n2) % N);
+				std::cout << "add vertex initial simplex added vertex " << tmp[n2] << std::endl;
+			}
 			init_simps[n] = new Simplex<D, N, T>(&tmp[0]);
 			Graph<D, N, T>::addSimplex(init_simps[n]);
 		}
@@ -1048,8 +1163,11 @@ private:
 			vec_temp[1] = f2.getUnique(f1);																				// another is f2's member not contained in f1
 			adj_temp[1] = f1.getParent();																					// it corresponds to the parent of f1 as an adjacency
 			Simplex<D, N-2, T> overlap = f1.getNot(vec_temp[0]);									// remaining N - 2 vertices are their overlap
+			std::cout << "fillCavity added vertex f1 " << vec_temp[0] << std::endl;
+			std::cout << "fillCavity added vertex f2 " << vec_temp[1] << std::endl;
 			for (Dim n = 0; n < N - 2; n++) {																		
 				vec_temp[n + 2] = overlap.getMemberVertex(n);
+				std::cout << "fillCavity added vertex " << vec_temp[n + 2] << std::endl;
 				adj_temp[n + 2] = nullptr;																					// this adj is on the cavity side; if it has an adj, it is handled below simplex creation
 			}
 			Simplex<D, N, T>* next_simp = new Simplex<D, N, T>(&vec_temp[0]);
@@ -1063,7 +1181,7 @@ private:
 					for (Simplex<D, N-1, T> b : v_adj_f) {														// look for a boundary simplex that is equal to the theoretical adjacency
 						if (b == next_simp->getNot(next_simp->getMemberVertex(adj_i))) {
 							next_simp->setDirAdj(adj_i, b.getParent());										// set next_simp's adjacency on that side
-							b.getParent()->swapDirAdj(next_simp);													// set the other guy's boundary
+							if (b.getParent()) b.getParent()->swapDirAdj(next_simp);													// set the other guy's boundary
 							to_kill.insert(b);
 						}
 					}
@@ -1090,6 +1208,8 @@ private:
 			fillCavity(v_adj_f, boundary);
 		}
 	}
+
+	std::set<Simplex<D, N-1, T>> exterior;
 };
 
 class AABB {

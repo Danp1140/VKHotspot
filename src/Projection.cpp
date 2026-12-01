@@ -128,6 +128,40 @@ void swap(DirectionalLight& lhs, DirectionalLight& rhs) {
 	swap(static_cast<Light&>(lhs), static_cast<Light&>(rhs));
 }
 
+Light* DirectionalLight::clone() const {
+	return new DirectionalLight(*this);
+}
+
+LightAddr DirectionalLight::getLUBDataSize() const {
+	return 8 + sm_data.size() * 20; // type + color + forward + n sm + uv ext & off and vp for each sm
+}
+
+void DirectionalLight::updateLUB(const BufferInfo& lub, size_t offset) const {
+	std::cout << "writing LUB at offset " << offset << std::endl;
+	size_t offset_scan = offset;
+	float type_temp = 0;
+	GH::updateBuffer(lub, &type_temp, sizeof(float), offset_scan); 
+	offset_scan += sizeof(float);
+	GH::updateBuffer(lub, &getCol(), 3 * sizeof(float), offset_scan);
+	offset_scan += 3 * sizeof(float);
+	GH::updateBuffer(lub, &forward, 3 * sizeof(float), offset_scan);
+	offset_scan += 3 * sizeof(float);
+	float n_sm_temp = 1;
+	GH::updateBuffer(lub, &n_sm_temp, sizeof(float), offset_scan);
+	offset_scan += sizeof(float);
+	for (uint8_t sm_i = 0; sm_i < sm_data.size(); sm_i++) {
+		glm::vec4 os(
+			(float)sm_data[sm_i].getExtent().width / 2048.f,
+			(float)sm_data[sm_i].getExtent().height / 2048.f,
+			sm_data[sm_i].getOffset().width,
+			sm_data[sm_i].getOffset().height);
+		GH::updateBuffer(lub, &os, 4 * sizeof(float), offset_scan);
+		offset_scan += 4 * sizeof(float);
+		GH::updateBuffer(lub, &sm_data[sm_i].getVP(), 16 * sizeof(float), offset_scan);
+		offset_scan += 16 * sizeof(float);
+	}
+}
+
 void DirectionalLight::updateSMDatum(size_t sm_i, glm::vec3 up, glm::vec3* cam_AABB) {
 	glm::mat4 view = glm::lookAt<float>(glm::vec3(0), forward, up);
 
@@ -264,4 +298,83 @@ void SpotLight::updateSMDatum(size_t sm_i, glm::vec3 up, glm::vec3* cam_AABB) {
 void swap(PointLight& lhs, PointLight& rhs) {
 	swap(static_cast<Light&>(lhs), static_cast<Light&>(rhs));
 }
+
+ProjectionHandler::ProjectionHandler() : 
+		camera(), 
+		occupied_slots(0),
+		next_light_data(0),
+		lub((BufferInfo){}),
+		shadow_atlas((ImageInfo){}) {
+	lub.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+	lub.size = PROJ_MAX_LIGHTS * sizeof(LightAddr) + LUB_DATA_BLOCK_SIZE * sizeof(float);
+	GH::createBuffer(lub);
+
+	shadow_atlas.extent = {2048, 2048};
+	shadow_atlas.format = LIGHT_SHADOW_MAP_FORMAT;
+	shadow_atlas.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+	shadow_atlas.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+	vkCreateSampler(GH::getLD(), &Light::defaultshadowsamplerci, nullptr, &shadow_atlas.sampler); 
+	GH::createImage(shadow_atlas);
+	GH_LOG_RESOURCE_SIZE(shadow_atlas, (shadow_atlas.extent.width * shadow_atlas.extent.height * shadow_atlas.getPixelSize()))
+}
+
+LightIndex ProjectionHandler::addLight(const Light& l) {
+	// lights[n_lights] = l.clone();	
+	// Light& added = *lights[n_lights];
+
+#ifdef VKH_DEBUG
+	if (next_light_data + l.getLUBDataSize() >= LUB_DATA_BLOCK_SIZE)
+		FatalError("Ran out of space in LUB").raise();
+#endif
+
+	LightIndex idx = getNextLightIndex();
+	std::cout << "giving offset as " << next_light_data << std::endl;
+	
+	GH::updateBuffer(lub, &next_light_data, sizeof(LightIndex), idx * sizeof(LightIndex));
+	l.updateLUB(lub, PROJ_MAX_LIGHTS * sizeof(LightAddr) + next_light_data * sizeof(float));	
+	
+	next_light_data += l.getLUBDataSize();
+
+	return idx;
+}
+
+/*
+void ProjectionHandler::removeLight(LightIndex i) {
+	uint32_t offset = light_offsets[i], size = lights[i].get;
+	size_t shift_buf_size = 0;
+	std::set<LightIndex> to_shift;
+	for (LightIndex l_i = 0; l_i < PROJ_MAX_LIGHTS; l_i++) {
+		if (light_offsets[l_i] > offset) {
+			light_offsets[l_i] -= size;
+			shift_buf_size += light_sizes[l_i];
+			to_shift.insert(l_i);
+		}
+	}
+	if (shift_buf_size) {
+		void* shift_buf = ::operator new(shift_buf_size);
+		for (LightIndex l_i : to_shift)
+			memcpy(shift_buf, lights[l_i]->getLUBData(), light_sizes[l_i]);
+
+		GH::updateBuffer(lub, shift_buf, shift_buf_size, offset);
+	}
+
+	next_light_data -= size;
+	light_offsetsz[i] = 0;
+
+	delete lights[i];
+}
+*/
+
+LightIndex ProjectionHandler::getNextLightIndex() {
+	LightIndex i = 0;
+	for (; i < PROJ_MAX_LIGHTS; i++) {
+		if (!(occupied_slots & (1 << i))) {
+			occupied_slots &= (1 << i);
+			return i;
+		}		
+	}
+	FatalError("Didn't find any free space in light indexes").raise();
+	return (LightIndex)-1;
+}
+
 
